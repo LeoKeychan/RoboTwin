@@ -1,0 +1,22 @@
+# Basic experiment configuration
+policy_name: DreamTriple
+task_name: null
+task_config: null
+ckpt_setting: robotwin_triple_target
+seed: null
+instruction_type: seen
+
+checkpoint_num: null
+
+dreamtriple_root: /meta_eon_cfs/home/lqc/dreamtriple
+model_path: null
+device: cuda:0
+action_steps: 24
+source_frame_stride: 0
+action_type: qpos
+source_width: 320
+source_height: 176
+save_geometry_rollout_dir: ""
+raw_start_seed: null
+eval_dataset_episode_id: null
+eval_seed_file: ""

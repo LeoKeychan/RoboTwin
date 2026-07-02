@@ -1,0 +1,18 @@
+# Basic experiment configuration
+policy_name: DreamBase
+task_name: null
+task_config: null
+ckpt_setting: robotwin_threeview_baseline_16train_full
+seed: null
+instruction_type: seen
+
+checkpoint_num: null
+
+dreambase_root: /meta_eon_cfs/home/lqc/dreambase
+model_path: null
+device: cuda:0
+action_steps: 24
+source_frame_stride: 0
+action_type: qpos
+source_width: 320
+source_height: 176

@@ -42,6 +42,26 @@ def eval_function_decorator(policy_name, model_name):
     except ImportError as e:
         raise e
 
+
+def _is_empty_override(value):
+    return value is None or str(value).strip() in {"", "None", "none", "null"}
+
+
+def _sanitize_path_label(value):
+    allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+    label = "".join(ch if ch in allowed else "_" for ch in str(value)).strip("_")
+    return label or "checkpoint"
+
+
+def _format_eval_ckpt_setting(ckpt_setting, checkpoint_num):
+    if _is_empty_override(checkpoint_num):
+        return _sanitize_path_label(ckpt_setting)
+    checkpoint = str(checkpoint_num).strip()
+    if checkpoint.startswith("checkpoint-"):
+        checkpoint = checkpoint[len("checkpoint-"):]
+    return _sanitize_path_label(f"{ckpt_setting}_ckpt{checkpoint}")
+
+
 def get_camera_config(camera_type):
     camera_config_path = os.path.join(parent_directory, "../task_config/_camera_config.yml")
 
@@ -66,7 +86,8 @@ def main(usr_args):
     task_name = usr_args["task_name"]
     task_config = usr_args["task_config"]
     ckpt_setting = usr_args["ckpt_setting"]
-    # checkpoint_num = usr_args['checkpoint_num']
+    checkpoint_num = usr_args.get("checkpoint_num")
+    eval_ckpt_setting = _format_eval_ckpt_setting(ckpt_setting, checkpoint_num)
     policy_name = usr_args["policy_name"]
     instruction_type = usr_args["instruction_type"]
     save_dir = None
@@ -80,7 +101,15 @@ def main(usr_args):
 
     args['task_name'] = task_name
     args["task_config"] = task_config
-    args["ckpt_setting"] = ckpt_setting
+    args["ckpt_setting"] = eval_ckpt_setting
+    args["checkpoint_num"] = checkpoint_num
+    for optional_key in ("save_geometry_rollout_dir", "eval_dataset_episode_id", "eval_seed_file"):
+        if optional_key in usr_args:
+            args[optional_key] = usr_args[optional_key]
+    if usr_args.get("save_geometry_rollout_dir"):
+        args.setdefault("data_type", {})
+        args["data_type"]["rgb"] = True
+        args["data_type"]["depth"] = True
 
     embodiment_type = args.get("embodiment")
     embodiment_config_path = os.path.join(CONFIGS_PATH, "_embodiment_config.yml")
@@ -121,16 +150,6 @@ def main(usr_args):
     else:
         embodiment_name = str(embodiment_type[0]) + "+" + str(embodiment_type[1])
 
-    save_dir = Path(f"eval_result/{task_name}/{policy_name}/{task_config}/{ckpt_setting}/{current_time}")
-    save_dir.mkdir(parents=True, exist_ok=True)
-
-    if args["eval_video_log"]:
-        video_save_dir = save_dir
-        camera_config = get_camera_config(args["camera"]["head_camera_type"])
-        video_size = str(camera_config["w"]) + "x" + str(camera_config["h"])
-        video_save_dir.mkdir(parents=True, exist_ok=True)
-        args["eval_video_save_dir"] = video_save_dir
-
     # output camera config
     print("============= Config =============\n")
     print("\033[95mMessy Table:\033[0m " + str(args["domain_randomization"]["cluttered_table"]))
@@ -156,13 +175,28 @@ def main(usr_args):
     usr_args["right_arm_dim"] = len(args["right_embodiment_config"]["arm_joints_name"][1])
 
     seed = usr_args["seed"]
-
-    st_seed = 100000 * (1 + seed)
+    raw_start_seed = usr_args.get("raw_start_seed", None)
+    if raw_start_seed is None or raw_start_seed == "":
+        st_seed = 100000 * (1 + seed)
+    else:
+        st_seed = int(raw_start_seed)
     suc_nums = []
-    test_num = 100
+    test_num = int(usr_args.get("test_num", 100))
     topk = 1
 
     model = get_model(usr_args)
+    print(f"\033[95mEval checkpoint setting:\033[0m {eval_ckpt_setting}")
+
+    save_dir = Path(f"eval_result/{task_name}/{policy_name}/{task_config}/{eval_ckpt_setting}/{current_time}")
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    if args["eval_video_log"]:
+        video_save_dir = save_dir
+        camera_config = get_camera_config(args["camera"]["head_camera_type"])
+        video_size = str(camera_config["w"]) + "x" + str(camera_config["h"])
+        video_save_dir.mkdir(parents=True, exist_ok=True)
+        args["eval_video_save_dir"] = video_save_dir
+
     st_seed, suc_num = eval_policy(task_name,
                                    TASK_ENV,
                                    args,
@@ -233,10 +267,11 @@ def eval_policy(task_name,
                 args["render_freq"] = render_freq
                 continue
             except Exception as e:
-                # stack_trace = traceback.format_exc()
-                # print(" -------------")
-                # print("Error: ", e)
-                # print(" -------------")
+                stack_trace = traceback.format_exc()
+                print(" -------------")
+                print("Error: ", e)
+                print(stack_trace)
+                print(" -------------")
                 TASK_ENV.close_env()
                 now_seed += 1
                 args["render_freq"] = render_freq
@@ -258,6 +293,24 @@ def eval_policy(task_name,
         results = generate_episode_descriptions(args["task_name"], episode_info_list, test_num)
         instruction = np.random.choice(results[0][instruction_type])
         TASK_ENV.set_instruction(instruction=instruction)  # set language instruction
+        if hasattr(model, "set_eval_episode_metadata"):
+            model.set_eval_episode_metadata(
+                {
+                    "task_name": task_name,
+                    "task_config": args.get("task_config"),
+                    "ckpt_setting": args.get("ckpt_setting"),
+                    "checkpoint_num": args.get("checkpoint_num"),
+                    "policy_name": args.get("policy_name"),
+                    "instruction_type": instruction_type,
+                    "instruction": str(instruction),
+                    "raw_seed": int(now_seed),
+                    "eval_episode_index": int(TASK_ENV.test_num),
+                    "now_id": int(now_id),
+                    "episode_info": episode_info["info"],
+                    "eval_dataset_episode_id": args.get("eval_dataset_episode_id"),
+                    "eval_seed_file": args.get("eval_seed_file"),
+                }
+            )
 
         if TASK_ENV.eval_video_path is not None:
             ffmpeg = subprocess.Popen(

@@ -1,0 +1,22 @@
+# Basic experiment configuration
+policy_name: DreamZero
+task_name: null
+task_config: null
+ckpt_setting: robotwin_crossview_merged
+seed: null
+instruction_type: seen
+
+checkpoint_num: null
+
+dreamview_root: /meta_eon_cfs/home/lqc/dreamview
+model_path: null
+tokenizer_path: /meta_eon_cfs/home/lqc/dreamview/checkpoints/umt5-xxl
+device: cuda:0
+chunk_frames: 0
+action_steps: 24
+source_frame_stride: 0
+action_type: qpos
+source_width: 320
+source_height: 176
+target_width: 640
+target_height: 352
